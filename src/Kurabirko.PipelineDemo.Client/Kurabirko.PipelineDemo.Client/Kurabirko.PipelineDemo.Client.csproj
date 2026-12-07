@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPublishable>false</IsPublishable>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="OpenApiWeaver" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <OpenApiWeaverDocument
+      Include="$(OpenApiDocumentsDirectory)\open-api.json"
+      ClientName="PipelineDemoServiceClient"
+      Namespace="Kurabirko.PipelineDemo.Client"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference
+      Include="..\..\Kurabirko.PipelineDemo.Service\Kurabirko.PipelineDemo.Service.csproj"
+      PrivateAssets="all"
+      Private="false"
+      ReferenceOutputAssembly="false"
+    />
+  </ItemGroup>
+</Project>

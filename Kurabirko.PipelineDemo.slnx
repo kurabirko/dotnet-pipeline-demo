@@ -1,2 +1,5 @@
 <Solution>
+  <Project Path="src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client.csproj" />
+  <Project Path="src/Kurabirko.PipelineDemo.Service/Kurabirko.PipelineDemo.Service.csproj" />
+  <Project Path="src/Kurabirko.PipelineDemo.Tests/Kurabirko.PipelineDemo.Tests.csproj" />
 </Solution>
