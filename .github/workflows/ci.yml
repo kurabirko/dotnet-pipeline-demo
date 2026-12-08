@@ -40,6 +40,7 @@ jobs:
           files: docker-bake.hcl
           targets: packages,test,app
           set: |
+            *.network=none
             test.output=type=docker,dest=out/test.tar
             app.output=type=oci,dest=out/app-oci.tar
 
@@ -105,7 +106,7 @@ jobs:
           exit-code: "1"
 
   publish-image:
-    needs: [build, trivy]
+    needs: [build, test, trivy]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -126,19 +127,36 @@ jobs:
       - name: Install skopeo
         run: sudo apt-get update && sudo apt-get install -y skopeo
 
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
       - name: Push OCI image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          skopeo copy --dest-creds "$REGISTRY_CREDS" \
-            oci-archive:out/app-oci.tar docker://$IMAGE:${{ github.sha }}
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            skopeo copy --dest-creds "$REGISTRY_CREDS" oci-archive:out/app-oci.tar "docker://$tag"
+          done <<< "$TAGS"
 
       - name: Sign image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
+          FIRST_TAG=$(head -n 1 <<< "$TAGS")
           DIGEST=$(skopeo inspect --creds "$REGISTRY_CREDS" \
-            --format '{{.Digest}}' docker://$IMAGE:${{ github.sha }})
+            --format '{{.Digest}}' "docker://$FIRST_TAG")
           cosign sign --yes "$IMAGE@$DIGEST"
 
   publish-nuget:
-    needs: build
+    needs: [build, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
