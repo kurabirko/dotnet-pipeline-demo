@@ -203,8 +203,13 @@ jobs:
       - name: Push packages to GitHub NuGet
         run: |
           for f in packages/*.nupkg; do
-            curl --fail --show-error -X PUT \
+            code=$(curl -s -o response.txt -w '%{http_code}' -X PUT \
               -u "${GITHUB_REPOSITORY_OWNER}:${NUGET_TOKEN}" \
               -F "package=@${f}" \
-              "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/"
+              "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/")
+            case "$code" in
+              2??) echo "Pushed $f" ;;
+              409) echo "Skipped $f: version already exists" ;;
+              *) echo "Failed to push $f (HTTP $code)"; cat response.txt; exit 1 ;;
+            esac
           done
