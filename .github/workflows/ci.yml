@@ -25,21 +25,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Bake restore layer
+      - name: Bake restore, packages, test and app
         uses: docker/bake-action@v6
         with:
           files: docker-bake.hcl
-          targets: restore
+          targets: restore,packages,test,app
           set: |
+            restore.cache-from=type=gha,scope=restore
             restore.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
+            restore.cache-to=type=gha,scope=restore,mode=max
             restore.cache-to=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache,mode=max
-
-      - name: Bake packages, test and app
-        uses: docker/bake-action@v6
-        with:
-          files: docker-bake.hcl
-          targets: packages,test,app
-          set: |
             test.output=type=docker,dest=out/test.tar
             app.output=type=oci,dest=out/app-oci.tar
 
@@ -47,18 +42,21 @@ jobs:
         with:
           name: packages
           path: artifacts/package/release/*.nupkg
+          retention-days: 1
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: test-image
           path: out/test.tar
+          retention-days: 1
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: app-image
           path: out/app-oci.tar
+          retention-days: 1
           if-no-files-found: error
 
   test:
@@ -85,6 +83,7 @@ jobs:
         with:
           name: test-reports
           path: reports/
+          retention-days: 1
           if-no-files-found: warn
 
   trivy:
