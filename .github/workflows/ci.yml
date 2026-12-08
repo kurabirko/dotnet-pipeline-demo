@@ -128,6 +128,22 @@ jobs:
           sarif_file: trivy-results.sarif
           category: trivy-image
 
+      # One CycloneDX SBOM per platform, uploaded for the publish job to attach.
+      - name: Generate SBOMs per platform
+        run: |
+          mkdir -p sbom
+          for arch in amd64 arm64; do
+            trivy image --input out/app-oci --platform "linux/$arch" \
+              --format cyclonedx --output "sbom/sbom-$arch.cdx.json"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          retention-days: 1
+          if-no-files-found: error
+
       # Fail the job if the scan found any CRITICAL or HIGH vulnerability.
       - name: Fail on CRITICAL or HIGH findings
         run: |
@@ -149,6 +165,11 @@ jobs:
         with:
           name: app-image
           path: out/app-oci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: sbom
 
       - uses: sigstore/cosign-installer@v3
 
@@ -181,6 +202,18 @@ jobs:
           # Digest of the image index (all platforms) from the OCI layout.
           DIGEST=$(jq -r '.manifests[0].digest' out/app-oci/index.json)
           cosign sign --yes "$IMAGE@$DIGEST"
+
+      - name: Attach SBOM attestations per platform
+        run: |
+          INDEX_DIGEST=$(jq -r '.manifests[0].digest' out/app-oci/index.json)
+          skopeo inspect --raw --creds "$REGISTRY_CREDS" "docker://$IMAGE@$INDEX_DIGEST" > index-remote.json
+          for arch in amd64 arm64; do
+            digest=$(jq -r --arg a "$arch" \
+              '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest' \
+              index-remote.json)
+            cosign attest --yes --type cyclonedx \
+              --predicate "sbom/sbom-$arch.cdx.json" "$IMAGE@$digest"
+          done
 
   publish-nuget:
     needs: [build, test]
