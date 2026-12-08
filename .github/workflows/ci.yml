@@ -1,0 +1,189 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Restore runs alone so its layers are cached before the other targets build.
+      # Building it in parallel with them lets one target execute the restore RUN.
+      - name: Bake restore
+        uses: docker/bake-action@v6
+        with:
+          files: docker-bake.hcl
+          targets: restore
+          set: |
+            restore.cache-from=type=gha,scope=restore
+            restore.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
+            restore.cache-to=type=gha,scope=restore,mode=max
+            restore.cache-to=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache,mode=max
+
+      - name: Bake packages, test and app
+        uses: docker/bake-action@v6
+        with:
+          files: docker-bake.hcl
+          targets: packages,test,app
+          set: |
+            *.cache-from=type=gha,scope=restore
+            *.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
+            test.output=type=docker,dest=out/test.tar
+            app.output=type=oci,dest=out/app-oci,tar=false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/package/release/*.nupkg
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-image
+          path: out/test.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-image
+          path: out/app-oci
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-image
+          path: out
+
+      - name: Load test image
+        run: docker load -i out/test.tar
+
+      - name: Run tests
+        run: |
+          mkdir -p reports
+          chmod 777 reports
+          docker run --rm -v "$PWD/reports:/reports" pipeline-demo:test \
+            --results-directory /reports --report-trx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: reports/
+          retention-days: 1
+          if-no-files-found: warn
+
+  trivy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-image
+          path: out/app-oci
+
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          input: out/app-oci
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  publish-image:
+    needs: [build, test, trivy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      REGISTRY_CREDS: ${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-image
+          path: out/app-oci
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Install skopeo
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Push OCI image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci:latest "docker://$tag"
+          done <<< "$TAGS"
+
+      - name: Sign image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          FIRST_TAG=$(head -n 1 <<< "$TAGS")
+          DIGEST=$(skopeo inspect --creds "$REGISTRY_CREDS" \
+            --format '{{.Digest}}' "docker://$FIRST_TAG")
+          cosign sign --yes "$IMAGE@$DIGEST"
+
+  publish-nuget:
+    needs: [build, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+
+      - name: Push packages to GitHub NuGet
+        run: |
+          for f in packages/*.nupkg; do
+            curl --fail --show-error -X PUT \
+              -H "X-NuGet-ApiKey: $NUGET_TOKEN" \
+              -T "$f" \
+              "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/"
+          done

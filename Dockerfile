@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS restore
+WORKDIR /src
+
+COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./
+COPY Kurabirko.PipelineDemo.slnx ./
+
+COPY src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client.csproj src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/
+COPY src/Kurabirko.PipelineDemo.Service/Kurabirko.PipelineDemo.Service.csproj src/Kurabirko.PipelineDemo.Service/
+COPY src/Kurabirko.PipelineDemo.Tests/Kurabirko.PipelineDemo.Tests.csproj src/Kurabirko.PipelineDemo.Tests/
+
+# NuGet HTTP cache mount: downloaded .nupkg responses are reused across builds,
+# so a cold image layer can be repopulated without hitting the network again.
+RUN --mount=type=cache,id=nuget-http,target=/root/.local/share/NuGet/http-cache \
+    dotnet restore Kurabirko.PipelineDemo.slnx
+
+FROM restore AS build
+COPY src/Kurabirko.PipelineDemo.Client/ src/Kurabirko.PipelineDemo.Client/
+COPY src/Kurabirko.PipelineDemo.Service/ src/Kurabirko.PipelineDemo.Service/
+COPY src/Kurabirko.PipelineDemo.Tests/ src/Kurabirko.PipelineDemo.Tests/
+
+RUN --network=none dotnet build Kurabirko.PipelineDemo.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true
+RUN --network=none dotnet pack Kurabirko.PipelineDemo.slnx -c Release --no-build
+RUN --network=none dotnet publish -c Release --no-build
+
+FROM scratch AS packages
+COPY --from=build /src/artifacts/package/release/ /artifacts/package/release/
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled AS test
+WORKDIR /tests
+COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Tests/release ./
+ENTRYPOINT ["dotnet", "Kurabirko.PipelineDemo.Tests.dll"]
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled AS app
+WORKDIR /app
+COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Service/release ./
+ENTRYPOINT ["dotnet", "Kurabirko.PipelineDemo.Service.dll"]
