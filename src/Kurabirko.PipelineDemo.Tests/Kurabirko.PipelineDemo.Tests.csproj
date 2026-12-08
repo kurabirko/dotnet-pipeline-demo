@@ -14,6 +14,8 @@
 
   <ItemGroup>
     
+    <PackageReference Include="coverlet.MTP" />
+    
     <PackageReference Include="NUnit"/>
     <PackageReference Include="NUnit.Analyzers">
       <PrivateAssets>all</PrivateAssets>

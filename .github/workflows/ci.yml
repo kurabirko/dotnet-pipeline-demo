@@ -87,7 +87,8 @@ jobs:
           mkdir -p reports
           chmod 777 reports
           docker run --rm -v "$PWD/reports:/reports" pipeline-demo:test \
-            --results-directory /reports --report-trx
+            --results-directory /reports --report-trx \
+            --coverlet --coverlet-output-format cobertura
 
       - uses: actions/upload-artifact@v4
         if: always()
