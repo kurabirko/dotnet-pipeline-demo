@@ -133,9 +133,6 @@ jobs:
 
       - uses: sigstore/cosign-installer@v3
 
-      - name: Install skopeo
-        run: sudo apt-get update && sudo apt-get install -y skopeo
-
       - name: Generate image metadata
         id: meta
         uses: docker/metadata-action@v5
