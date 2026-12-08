@@ -30,7 +30,7 @@ jobs:
       - name: Bake restore
         uses: docker/bake-action@v6
         with:
-          files: docker-bake.hcl
+          files: .github/workflows/docker-bake.hcl
           targets: restore
           set: |
             restore.cache-from=type=gha,scope=restore
@@ -41,7 +41,7 @@ jobs:
       - name: Bake packages, test and app
         uses: docker/bake-action@v6
         with:
-          files: docker-bake.hcl
+          files: .github/workflows/docker-bake.hcl
           targets: packages,test,app
           set: |
             *.cache-from=type=gha,scope=restore
@@ -168,7 +168,7 @@ jobs:
         run: |
           while read -r tag; do
             [ -n "$tag" ] || continue
-            skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci "docker://$tag"
+            skopeo copy --all --dest-creds "$REGISTRY_CREDS" oci:out/app-oci "docker://$tag"
           done <<< "$TAGS"
 
       - name: Log in to GHCR for cosign
@@ -177,12 +177,9 @@ jobs:
         run: cosign login ghcr.io -u "${{ github.actor }}" -p "$REGISTRY_TOKEN"
 
       - name: Sign image
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          FIRST_TAG=$(head -n 1 <<< "$TAGS")
-          DIGEST=$(skopeo inspect --creds "$REGISTRY_CREDS" \
-            --format '{{.Digest}}' "docker://$FIRST_TAG")
+          # Digest of the image index (all platforms) from the OCI layout.
+          DIGEST=$(jq -r '.manifests[0].digest' out/app-oci/index.json)
           cosign sign --yes "$IMAGE@$DIGEST"
 
   publish-nuget:

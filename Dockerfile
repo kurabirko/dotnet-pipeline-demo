@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0 AS restore
+# Restore and build run natively on the build machine and cross-target the final images.
+# The publish output has no runtime identifier, so it runs on any target architecture.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS restore
 WORKDIR /src
 
 COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./

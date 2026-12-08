@@ -14,6 +14,7 @@ target "app" {
   dockerfile = "Dockerfile"
   target     = "app"
   tags       = ["pipeline-demo:app"]
+  platforms  = ["linux/amd64", "linux/arm64"]
 }
 
 target "restore" {
