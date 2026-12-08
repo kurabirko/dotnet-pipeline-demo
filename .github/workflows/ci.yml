@@ -1,0 +1,162 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bake restore layer
+        uses: docker/bake-action@v6
+        with:
+          files: docker-bake.hcl
+          targets: restore
+          set: |
+            restore.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
+            restore.cache-to=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache,mode=max
+
+      - name: Bake packages, test and app
+        uses: docker/bake-action@v6
+        with:
+          files: docker-bake.hcl
+          targets: packages,test,app
+          set: |
+            test.output=type=docker,dest=out/test.tar
+            app.output=type=oci,dest=out/app-oci.tar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/package/release/*.nupkg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-image
+          path: out/test.tar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-image
+          path: out/app-oci.tar
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-image
+          path: out
+
+      - name: Load test image
+        run: docker load -i out/test.tar
+
+      - name: Run tests
+        run: |
+          mkdir -p reports
+          chmod 777 reports
+          docker run --rm -v "$PWD/reports:/reports" pipeline-demo:test \
+            --results-directory /reports --report-trx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: reports/
+          if-no-files-found: warn
+
+  trivy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-image
+          path: out
+
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          input: out/app-oci.tar
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  publish-image:
+    needs: [build, trivy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      REGISTRY_CREDS: ${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-image
+          path: out
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Install skopeo
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+
+      - name: Push OCI image
+        run: |
+          skopeo copy --dest-creds "$REGISTRY_CREDS" \
+            oci-archive:out/app-oci.tar docker://$IMAGE:${{ github.sha }}
+
+      - name: Sign image
+        run: |
+          DIGEST=$(skopeo inspect --creds "$REGISTRY_CREDS" \
+            --format '{{.Digest}}' docker://$IMAGE:${{ github.sha }})
+          cosign sign --yes "$IMAGE@$DIGEST"
+
+  publish-nuget:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+
+      - name: Push packages to GitHub NuGet
+        run: |
+          for f in packages/*.nupkg; do
+            curl --fail --show-error -X PUT \
+              -H "X-NuGet-ApiKey: $NUGET_TOKEN" \
+              -T "$f" \
+              "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/"
+          done
