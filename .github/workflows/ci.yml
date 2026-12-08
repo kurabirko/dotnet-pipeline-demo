@@ -152,6 +152,11 @@ jobs:
             skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci "docker://$tag"
           done <<< "$TAGS"
 
+      - name: Log in to GHCR for cosign
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cosign login ghcr.io -u "${{ github.actor }}" -p "$REGISTRY_TOKEN"
+
       - name: Sign image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
