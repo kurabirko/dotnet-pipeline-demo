@@ -25,16 +25,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Bake restore, packages, test and app
+      # Restore runs alone so its layers are cached before the other targets build.
+      # Building it in parallel with them lets one target execute the restore RUN.
+      - name: Bake restore
         uses: docker/bake-action@v6
         with:
           files: docker-bake.hcl
-          targets: restore,packages,test,app
+          targets: restore
           set: |
             restore.cache-from=type=gha,scope=restore
             restore.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
             restore.cache-to=type=gha,scope=restore,mode=max
             restore.cache-to=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache,mode=max
+
+      - name: Bake packages, test and app
+        uses: docker/bake-action@v6
+        with:
+          files: docker-bake.hcl
+          targets: packages,test,app
+          set: |
+            *.cache-from=type=gha,scope=restore
+            *.cache-from=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache
             test.output=type=docker,dest=out/test.tar
             app.output=type=oci,dest=out/app-oci,tar=false
 
