@@ -36,7 +36,7 @@ jobs:
             restore.cache-to=type=gha,scope=restore,mode=max
             restore.cache-to=type=registry,ref=ghcr.io/${{ github.repository }}/restore-cache,mode=max
             test.output=type=docker,dest=out/test.tar
-            app.output=type=oci,dest=out/app-oci.tar
+            app.output=type=oci,dest=out/app-oci,tar=false
 
       - uses: actions/upload-artifact@v4
         with:
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-image
-          path: out/app-oci.tar
+          path: out/app-oci
           retention-days: 1
           if-no-files-found: error
 
@@ -93,11 +93,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app-image
-          path: out
+          path: out/app-oci
 
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
-          input: out/app-oci.tar
+          input: out/app-oci
           format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app-image
-          path: out
+          path: out/app-oci
 
       - uses: sigstore/cosign-installer@v3
 
@@ -141,7 +141,7 @@ jobs:
         run: |
           while read -r tag; do
             [ -n "$tag" ] || continue
-            skopeo copy --dest-creds "$REGISTRY_CREDS" oci-archive:out/app-oci.tar "docker://$tag"
+            skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci:latest "docker://$tag"
           done <<< "$TAGS"
 
       - name: Sign image
