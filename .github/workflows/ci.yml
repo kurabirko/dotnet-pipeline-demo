@@ -152,7 +152,7 @@ jobs:
         run: |
           while read -r tag; do
             [ -n "$tag" ] || continue
-            skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci:latest "docker://$tag"
+            skopeo copy --dest-creds "$REGISTRY_CREDS" oci:out/app-oci "docker://$tag"
           done <<< "$TAGS"
 
       - name: Sign image
@@ -183,7 +183,7 @@ jobs:
         run: |
           for f in packages/*.nupkg; do
             curl --fail --show-error -X PUT \
-              -H "X-NuGet-ApiKey: $NUGET_TOKEN" \
-              -T "$f" \
+              -u "${GITHUB_REPOSITORY_OWNER}:${NUGET_TOKEN}" \
+              -F "package=@${f}" \
               "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/"
           done
