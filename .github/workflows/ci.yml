@@ -40,7 +40,6 @@ jobs:
           files: docker-bake.hcl
           targets: packages,test,app
           set: |
-            *.network=none
             test.output=type=docker,dest=out/test.tar
             app.output=type=oci,dest=out/app-oci.tar
 
