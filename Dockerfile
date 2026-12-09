@@ -8,14 +8,20 @@ WORKDIR /src
 COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./
 COPY Kurabirko.PipelineDemo.slnx ./
 
-COPY src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client.csproj src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/
-COPY src/Kurabirko.PipelineDemo.Service/Kurabirko.PipelineDemo.Service.csproj src/Kurabirko.PipelineDemo.Service/
-COPY src/Kurabirko.PipelineDemo.Tests/Kurabirko.PipelineDemo.Tests.csproj src/Kurabirko.PipelineDemo.Tests/
+COPY src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client.csproj \
+     src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/packages.lock.json \
+     src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/
+COPY src/Kurabirko.PipelineDemo.Service/Kurabirko.PipelineDemo.Service.csproj \
+     src/Kurabirko.PipelineDemo.Service/packages.lock.json \
+     src/Kurabirko.PipelineDemo.Service/
+COPY src/Kurabirko.PipelineDemo.Tests/Kurabirko.PipelineDemo.Tests.csproj \
+     src/Kurabirko.PipelineDemo.Tests/packages.lock.json \
+     src/Kurabirko.PipelineDemo.Tests/
 
 # NuGet HTTP cache mount: downloaded .nupkg responses are reused across builds,
 # so a cold image layer can be repopulated without hitting the network again.
 RUN --mount=type=cache,id=nuget-http,target=/root/.local/share/NuGet/http-cache \
-    dotnet restore Kurabirko.PipelineDemo.slnx
+    dotnet restore Kurabirko.PipelineDemo.slnx --locked-mode
 
 FROM restore AS build
 COPY src/Kurabirko.PipelineDemo.Client/ src/Kurabirko.PipelineDemo.Client/
