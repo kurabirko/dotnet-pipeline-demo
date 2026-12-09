@@ -2,8 +2,10 @@
   <!-- See https://aka.ms/dotnet/msbuild/customize for more details on customizing your build -->
   <PropertyGroup>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
-    <OpenApiDocumentsDirectory>$(MSBuildThisFileDirectory)</OpenApiDocumentsDirectory>
+    <OpenApiDocumentsDirectory>$(MSBuildThisFileDirectory)config</OpenApiDocumentsDirectory>
     <WarnOnPackingNonPackableProject>false</WarnOnPackingNonPackableProject>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- the OpenAPI document is only regenerated when the NSwag clients are; SKIP_NSWAG_GENERATION turns off both -->
+    <OpenApiGenerateDocuments Condition="'$(SKIP_NSWAG_GENERATION)' == 'true'">false</OpenApiGenerateDocuments>
   </PropertyGroup>
 </Project>

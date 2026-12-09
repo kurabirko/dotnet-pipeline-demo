@@ -10,18 +10,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Http" />
-    <PackageReference Include="OpenApiWeaver" PrivateAssets="all" />
+    <PackageReference Include="NSwag.MSBuild" PrivateAssets="all" IncludeAssets="build; buildtransitive" />
   </ItemGroup>
 
   <ItemGroup>
-    <OpenApiWeaverDocument
-      Include="$(OpenApiDocumentsDirectory)\open-api.json"
-      ClientName="PipelineDemoServiceClient"
-      Namespace="Kurabirko.PipelineDemo.Client"
-    />
-  </ItemGroup>
-
-  <ItemGroup>
+    <!-- build only: its build writes the document this client is generated from; not needed when generation is skipped -->
     <ProjectReference
       Include="..\..\Kurabirko.PipelineDemo.Service\Kurabirko.PipelineDemo.Service.csproj"
       PrivateAssets="all"
@@ -29,4 +22,11 @@
       ReferenceOutputAssembly="false"
     />
   </ItemGroup>
+
+  <ItemGroup>
+    <NSwagClient Include="..\..\..\config\open-api.json" ClassName="PipelineDemoServiceClient" Namespace="Kurabirko.PipelineDemo.Client" />
+  </ItemGroup>
+
+  <!-- imported after the NSwagClient items, so the shared targets can add their metadata -->
+  <Import Project="..\..\..\nswag.targets" />
 </Project>

@@ -5,7 +5,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS restore
 WORKDIR /src
 
-COPY global.json nuget.config Directory.Build.props Directory.Packages.props ./
+COPY global.json nuget.config Directory.Build.props Directory.Packages.props nswag.json nswag.targets ./
 COPY Kurabirko.PipelineDemo.slnx ./
 
 COPY src/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client/Kurabirko.PipelineDemo.Client.csproj \
@@ -24,6 +24,9 @@ RUN --mount=type=cache,id=nuget-http,target=/root/.local/share/NuGet/http-cache 
     dotnet restore Kurabirko.PipelineDemo.slnx --locked-mode
 
 FROM restore AS build
+# The client compiles the committed nswag/*.g.cs instead of regenerating it.
+ENV SKIP_NSWAG_GENERATION=true
+COPY config/ config/
 COPY src/Kurabirko.PipelineDemo.Client/ src/Kurabirko.PipelineDemo.Client/
 COPY src/Kurabirko.PipelineDemo.Service/ src/Kurabirko.PipelineDemo.Service/
 COPY src/Kurabirko.PipelineDemo.Tests/ src/Kurabirko.PipelineDemo.Tests/
