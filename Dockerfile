@@ -24,6 +24,7 @@ RUN --mount=type=cache,id=nuget-http,target=/root/.local/share/NuGet/http-cache 
     dotnet restore Kurabirko.PipelineDemo.slnx --locked-mode
 
 FROM restore AS build
+ARG TARGETARCH
 # The client compiles the committed nswag/*.g.cs instead of regenerating it.
 ENV SKIP_NSWAG_GENERATION=true
 COPY config/ config/
@@ -31,19 +32,20 @@ COPY src/Kurabirko.PipelineDemo.Client/ src/Kurabirko.PipelineDemo.Client/
 COPY src/Kurabirko.PipelineDemo.Service/ src/Kurabirko.PipelineDemo.Service/
 COPY src/Kurabirko.PipelineDemo.Tests/ src/Kurabirko.PipelineDemo.Tests/
 
-RUN --network=none dotnet build Kurabirko.PipelineDemo.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true
-RUN --network=none dotnet pack Kurabirko.PipelineDemo.slnx -c Release --no-build
-RUN --network=none dotnet publish -c Release --no-build
+RUN --network=none \
+    RID="linux-$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH")" && \
+    dotnet publish Kurabirko.PipelineDemo.slnx -c Release -r "$RID" --no-restore -p:ContinuousIntegrationBuild=true && \
+    dotnet pack Kurabirko.PipelineDemo.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true
 
 FROM scratch AS packages
 COPY --from=build /src/artifacts/package/release/ /artifacts/package/release/
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled AS test
 WORKDIR /tests
-COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Tests/release ./
+COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Tests/release_*/ ./
 ENTRYPOINT ["dotnet", "Kurabirko.PipelineDemo.Tests.dll"]
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled AS app
 WORKDIR /app
-COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Service/release ./
+COPY --from=build /src/artifacts/publish/Kurabirko.PipelineDemo.Service/release_*/ ./
 ENTRYPOINT ["dotnet", "Kurabirko.PipelineDemo.Service.dll"]
